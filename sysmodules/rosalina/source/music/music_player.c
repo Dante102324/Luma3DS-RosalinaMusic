@@ -14,8 +14,8 @@
 #include "music_mp3.h"
 
 #define MUSIC_THREAD_STACK_SIZE 0x6000
-#define MUSIC_THREAD_PRIORITY   53
-#define MUSIC_WAIT_MARGIN_MS    30
+#define MUSIC_THREAD_PRIORITY   48
+#define MUSIC_WAIT_MARGIN_MS    2
 #define MUSIC_DRAIN_MARGIN_MS   10
 #define MUSIC_POLL_MS           5
 #define MUSIC_END_SILENCE_FRAMES 256
@@ -47,14 +47,18 @@ static volatile bool s_reqVolume;
 static MusicMp3 s_mp3;
 static bool s_mp3Open;
 
-// Buffers must stay adjacent: the initial CSND first pass plays buf0 then buf1.
-static s16 s_pcm[2][MUSIC_PCM_FRAMES * 2];
+// CSND sound channels are mono: each stereo block is stored as two separate
+// mono arrays (left/right) and played on a synchronized pair of channels.
+// The two blocks of each array must stay adjacent: the initial CSND first pass
+// plays buf0 then buf1 contiguously.
+static s16 s_pcmLeft[2][MUSIC_PCM_FRAMES];
+static s16 s_pcmRight[2][MUSIC_PCM_FRAMES];
 static u32 s_pcmFrames[2];
-static u32 s_pcmPhys[2];
+static u32 s_pcmPhysLeft[2];
 
 // Short zero buffer queued after the final decoded buffer so the CSND loop
 // never repeats the last few milliseconds of a song before the track changes.
-static s16 s_silence[MUSIC_END_SILENCE_FRAMES * 2];
+static s16 s_silence[MUSIC_END_SILENCE_FRAMES];
 
 static PlaybackPhase s_phase;
 static int s_currentBuf;
@@ -149,11 +153,8 @@ static void setErrorStatus(MusicError error)
     LightLock_Unlock(&s_lock);
 }
 
-static void stopPlayback(void)
+static void closeTrack(void)
 {
-    if (MusicCsnd_IsReady())
-        MusicCsnd_Stop();
-
     if (s_mp3Open)
     {
         MusicMp3_Close(&s_mp3);
@@ -168,6 +169,13 @@ static void stopPlayback(void)
     s_deadline = 0;
     s_earliestSwitch = 0;
     s_curDurationMs = 0;
+}
+
+static void stopPlayback(void)
+{
+    if (MusicCsnd_IsReady())
+        MusicCsnd_Stop();
+    closeTrack();
 }
 
 static bool beginScan(const char *folder)
@@ -237,7 +245,7 @@ static int startTrack(u16 trackIndex)
         return 0;
     s_mp3Open = true;
 
-    u32 frames0 = MusicMp3_Read(&s_mp3, s_pcm[0], MUSIC_PCM_FRAMES);
+    u32 frames0 = MusicMp3_Read(&s_mp3, s_pcmLeft[0], s_pcmRight[0], MUSIC_PCM_FRAMES);
     if (frames0 == 0)
     {
         MusicMp3_Close(&s_mp3);
@@ -245,7 +253,7 @@ static int startTrack(u16 trackIndex)
         return 0;
     }
 
-    u32 frames1 = MusicMp3_Read(&s_mp3, s_pcm[1], MUSIC_PCM_FRAMES);
+    u32 frames1 = MusicMp3_Read(&s_mp3, s_pcmLeft[1], s_pcmRight[1], MUSIC_PCM_FRAMES);
     u32 rate = MusicMp3_Rate(&s_mp3);
     if (rate == 0)
     {
@@ -256,24 +264,22 @@ static int startTrack(u16 trackIndex)
 
     s_pcmFrames[0] = frames0;
     s_pcmFrames[1] = frames1;
-    s_pcmPhys[0] = svcConvertVAToPA(s_pcm[0], false);
-    s_pcmPhys[1] = svcConvertVAToPA(s_pcm[1], false);
-    if (s_pcmPhys[0] == 0 || s_pcmPhys[1] == 0)
+    s_pcmPhysLeft[0] = svcConvertVAToPA(s_pcmLeft[0], false);
+    s_pcmPhysLeft[1] = svcConvertVAToPA(s_pcmLeft[1], false);
+    if (s_pcmPhysLeft[0] == 0 || s_pcmPhysLeft[1] == 0)
     {
         MusicMp3_Close(&s_mp3);
         s_mp3Open = false;
         return 0;
     }
 
-    u32 bytes0 = frames0 * 4;
-    u32 bytes1 = frames1 * 4;
+    u32 bytes0 = frames0 * 2;
+    u32 bytes1 = frames1 * 2;
     bool duplicate = frames1 == 0;
-    bool csndOk;
-
-    if (duplicate)
-        csndOk = MusicCsnd_Start(rate, s_pcm[0], bytes0, s_pcm[0], bytes0, bytes0, cfg.volume);
-    else
-        csndOk = MusicCsnd_Start(rate, s_pcm[0], bytes0, s_pcm[1], bytes1, bytes0 + bytes1, cfg.volume);
+    bool csndOk = MusicCsnd_Start(rate,
+                                  s_pcmLeft[0], duplicate ? s_pcmLeft[0] : s_pcmLeft[1],
+                                  s_pcmRight[0], duplicate ? s_pcmRight[0] : s_pcmRight[1],
+                                  bytes0, duplicate ? 0 : bytes1, cfg.volume);
 
     if (!csndOk)
     {
@@ -313,7 +319,7 @@ static int startTrack(u16 trackIndex)
     if (duplicate)
     {
         u32 silencePhys = svcConvertVAToPA(s_silence, false);
-        if (silencePhys == 0 || !MusicCsnd_UpdateBlock(s_silence, MUSIC_END_SILENCE_FRAMES * 4))
+        if (silencePhys == 0 || !MusicCsnd_UpdateBlock(s_silence, s_silence, MUSIC_END_SILENCE_FRAMES * 2))
         {
             MusicMp3_Close(&s_mp3);
             s_mp3Open = false;
@@ -335,7 +341,7 @@ static int startTrack(u16 trackIndex)
         s_phase = PB_WAIT_START;
         s_currentBuf = 0;
         s_queuedBuf = 1;
-        s_expectedPhys = s_pcmPhys[1];
+        s_expectedPhys = s_pcmPhysLeft[1];
         s_curDurationMs = duration0;
         s_earliestSwitch = now + msToTicks(duration0);
         s_deadline = now + msToTicks(duration0 + MUSIC_WAIT_MARGIN_MS);
@@ -609,13 +615,13 @@ static void playbackTick(void)
         s_currentBuf = s_queuedBuf;
         s_queuedBuf = -1;
 
-        u32 frames = MusicMp3_Read(&s_mp3, s_pcm[freed], MUSIC_PCM_FRAMES);
+        u32 frames = MusicMp3_Read(&s_mp3, s_pcmLeft[freed], s_pcmRight[freed], MUSIC_PCM_FRAMES);
         u32 currentDuration = framesToMs(s_pcmFrames[s_currentBuf], rate);
 
         if (frames == 0)
         {
             u32 silencePhys = svcConvertVAToPA(s_silence, false);
-            if (silencePhys == 0 || !MusicCsnd_UpdateBlock(s_silence, MUSIC_END_SILENCE_FRAMES * 4))
+            if (silencePhys == 0 || !MusicCsnd_UpdateBlock(s_silence, s_silence, MUSIC_END_SILENCE_FRAMES * 2))
             {
                 failPlayback(MUSIC_ERROR_CSND, false);
                 return;
@@ -630,15 +636,16 @@ static void playbackTick(void)
         }
 
         s_pcmFrames[freed] = frames;
-        s_pcmPhys[freed] = svcConvertVAToPA(s_pcm[freed], false);
-        if (s_pcmPhys[freed] == 0 || !MusicCsnd_UpdateBlock(s_pcm[freed], frames * 4))
+        s_pcmPhysLeft[freed] = svcConvertVAToPA(s_pcmLeft[freed], false);
+        if (s_pcmPhysLeft[freed] == 0 ||
+            !MusicCsnd_UpdateBlock(s_pcmLeft[freed], s_pcmRight[freed], frames * 2))
         {
             failPlayback(MUSIC_ERROR_CSND, false);
             return;
         }
 
         s_queuedBuf = freed;
-        s_expectedPhys = s_pcmPhys[freed];
+        s_expectedPhys = s_pcmPhysLeft[freed];
         s_curDurationMs = currentDuration;
         s_earliestSwitch = startTick + msToTicks(currentDuration);
         s_deadline = startTick + msToTicks(currentDuration + MUSIC_WAIT_MARGIN_MS);
@@ -652,6 +659,7 @@ static void playbackTick(void)
         copyConfig(&cfg);
         s32 next = MusicPlaylist_Next(&s_playlist, cfg.shuffle);
 
+        // Stop and let the CSND stop fade finish before starting the next pair.
         stopPlayback();
         if (next < 0)
         {

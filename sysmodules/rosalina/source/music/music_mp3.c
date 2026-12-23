@@ -157,7 +157,7 @@ void MusicMp3_Close(MusicMp3 *mp3)
     mp3->inputLen = 0;
 }
 
-u32 MusicMp3_Read(MusicMp3 *mp3, s16 *dstStereo, u32 maxFrames)
+u32 MusicMp3_Read(MusicMp3 *mp3, s16 *dstLeft, s16 *dstRight, u32 maxFrames)
 {
     u32 out = 0;
 
@@ -172,17 +172,19 @@ u32 MusicMp3_Read(MusicMp3 *mp3, s16 *dstStereo, u32 maxFrames)
             if (mp3->frameChannels == 1)
             {
                 const s16 *src = mp3->framePcm + mp3->framePos;
-                s16 *dst = dstStereo + out * 2;
-                for (u32 i = 0; i < n; i++)
-                {
-                    s16 v = src[i];
-                    dst[i * 2] = v;
-                    dst[i * 2 + 1] = v;
-                }
+                memcpy(dstLeft + out, src, n * 2);
+                memcpy(dstRight + out, src, n * 2);
             }
             else
             {
-                memcpy(dstStereo + out * 2, mp3->framePcm + mp3->framePos * 2, n * 4);
+                const s16 *src = mp3->framePcm + mp3->framePos * 2;
+                s16 *left = dstLeft + out;
+                s16 *right = dstRight + out;
+                for (u32 i = 0; i < n; i++)
+                {
+                    left[i] = src[i * 2];
+                    right[i] = src[i * 2 + 1];
+                }
             }
 
             mp3->framePos += n;

@@ -38,7 +38,7 @@ typedef struct MusicMp3
 bool MusicMp3_Open(MusicMp3 *mp3, const char *path, MusicError *outError);
 void MusicMp3_Close(MusicMp3 *mp3);
 
-/// Decodes up to maxFrames stereo interleaved 16-bit frames.
-/// Returns 0 only at end of stream or on an unreadable file.
-u32 MusicMp3_Read(MusicMp3 *mp3, s16 *dstStereo, u32 maxFrames);
+/// Decodes up to maxFrames stereo frames, deinterleaved into left and right
+/// mono buffers. Returns 0 only at end of stream or on an unreadable file.
+u32 MusicMp3_Read(MusicMp3 *mp3, s16 *dstLeft, s16 *dstRight, u32 maxFrames);
 u32 MusicMp3_Rate(const MusicMp3 *mp3);

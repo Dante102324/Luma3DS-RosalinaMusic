@@ -19,7 +19,7 @@
 #define MUSIC_CONFIG_PATH       "/luma/music.ini"
 #define MUSIC_DEFAULT_FOLDER    "/music"
 
-#define MUSIC_PCM_FRAMES        4096
+#define MUSIC_PCM_FRAMES        8192
 #define MUSIC_CSND_CHANNEL      31
 
 typedef enum MusicState
