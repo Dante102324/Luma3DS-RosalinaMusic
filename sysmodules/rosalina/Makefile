@@ -138,7 +138,7 @@ $(OUTPUT).elf	:	$(OFILES)
 	@$(NM) -CSn $@ > $(notdir $*.lst)
 
 draw.o: CFLAGS += -O3
-music_mp3.o: CFLAGS += -Wno-unused-function -Wno-unused-parameter -Wno-sign-compare -Wno-type-limits
+music_mp3.o: CFLAGS += -O2 -Wno-unused-function -Wno-unused-parameter -Wno-sign-compare -Wno-type-limits
 
 $(OFILES_SRC)	: $(HFILES_BIN)
 

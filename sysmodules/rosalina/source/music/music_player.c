@@ -16,8 +16,10 @@
 #define MUSIC_THREAD_STACK_SIZE 0x6000
 #define MUSIC_THREAD_PRIORITY   53
 #define MUSIC_WAIT_MARGIN_MS    30
-#define MUSIC_DRAIN_MARGIN_MS   30
+#define MUSIC_DRAIN_MARGIN_MS   10
 #define MUSIC_POLL_MS           5
+#define MUSIC_END_SILENCE_FRAMES 256
+#define MUSIC_END_QUEUED        (-2)
 
 typedef enum PlaybackPhase
 {
@@ -50,11 +52,16 @@ static s16 s_pcm[2][MUSIC_PCM_FRAMES * 2];
 static u32 s_pcmFrames[2];
 static u32 s_pcmPhys[2];
 
+// Short zero buffer queued after the final decoded buffer so the CSND loop
+// never repeats the last few milliseconds of a song before the track changes.
+static s16 s_silence[MUSIC_END_SILENCE_FRAMES * 2];
+
 static PlaybackPhase s_phase;
 static int s_currentBuf;
 static int s_queuedBuf;
 static u32 s_expectedPhys;
 static u64 s_deadline;
+static u64 s_earliestSwitch;
 static u32 s_curDurationMs;
 static bool s_paused;
 static u64 s_pauseTick;
@@ -159,6 +166,7 @@ static void stopPlayback(void)
     s_currentBuf = 0;
     s_expectedPhys = 0;
     s_deadline = 0;
+    s_earliestSwitch = 0;
     s_curDurationMs = 0;
 }
 
@@ -304,11 +312,23 @@ static int startTrack(u16 trackIndex)
 
     if (duplicate)
     {
-        s_phase = PB_DRAIN_LAST;
-        s_queuedBuf = -1;
+        u32 silencePhys = svcConvertVAToPA(s_silence, false);
+        if (silencePhys == 0 || !MusicCsnd_UpdateBlock(s_silence, MUSIC_END_SILENCE_FRAMES * 4))
+        {
+            MusicMp3_Close(&s_mp3);
+            s_mp3Open = false;
+            return -1;
+        }
+
+        // Replace the repeated block1 with the short silent tail so the CSND
+        // loop never repeats the last buffer while we time the track end.
+        s_phase = PB_WAIT_START;
         s_currentBuf = 0;
+        s_queuedBuf = MUSIC_END_QUEUED;
+        s_expectedPhys = silencePhys;
         s_curDurationMs = duration0;
-        s_deadline = now + msToTicks(duration0 + MUSIC_DRAIN_MARGIN_MS);
+        s_earliestSwitch = now + msToTicks(duration0 / 2);
+        s_deadline = now + msToTicks(duration0 + MUSIC_WAIT_MARGIN_MS);
     }
     else
     {
@@ -317,6 +337,7 @@ static int startTrack(u16 trackIndex)
         s_queuedBuf = 1;
         s_expectedPhys = s_pcmPhys[1];
         s_curDurationMs = duration0;
+        s_earliestSwitch = now + msToTicks(duration0 / 2);
         s_deadline = now + msToTicks(duration0 + MUSIC_WAIT_MARGIN_MS);
     }
 
@@ -552,7 +573,7 @@ static void playbackTick(void)
 
         if (MusicCsnd_GetState(&currentPhys, &active))
         {
-            if (active && currentPhys == s_expectedPhys)
+            if (active && currentPhys == s_expectedPhys && now >= s_earliestSwitch)
             {
                 switched = true;
                 byAddress = true;
@@ -572,19 +593,39 @@ static void playbackTick(void)
         if (!byAddress && s_deadline >= marginTicks)
             startTick = s_deadline - marginTicks;
 
+        u32 rate = MusicMp3_Rate(&s_mp3);
+
+        if (s_queuedBuf == MUSIC_END_QUEUED)
+        {
+            // The short silent tail has started; let it play out, then advance.
+            s_phase = PB_DRAIN_LAST;
+            s_queuedBuf = -1;
+            s_curDurationMs = framesToMs(MUSIC_END_SILENCE_FRAMES, rate);
+            s_deadline = startTick + msToTicks(s_curDurationMs + MUSIC_DRAIN_MARGIN_MS);
+            return;
+        }
+
         int freed = s_currentBuf;
         s_currentBuf = s_queuedBuf;
         s_queuedBuf = -1;
 
         u32 frames = MusicMp3_Read(&s_mp3, s_pcm[freed], MUSIC_PCM_FRAMES);
-        u32 rate = MusicMp3_Rate(&s_mp3);
         u32 currentDuration = framesToMs(s_pcmFrames[s_currentBuf], rate);
 
         if (frames == 0)
         {
-            s_phase = PB_DRAIN_LAST;
+            u32 silencePhys = svcConvertVAToPA(s_silence, false);
+            if (silencePhys == 0 || !MusicCsnd_UpdateBlock(s_silence, MUSIC_END_SILENCE_FRAMES * 4))
+            {
+                failPlayback(MUSIC_ERROR_CSND, false);
+                return;
+            }
+
+            s_queuedBuf = MUSIC_END_QUEUED;
+            s_expectedPhys = silencePhys;
             s_curDurationMs = currentDuration;
-            s_deadline = startTick + msToTicks(currentDuration + MUSIC_DRAIN_MARGIN_MS);
+            s_earliestSwitch = startTick + msToTicks(currentDuration / 2);
+            s_deadline = startTick + msToTicks(currentDuration + MUSIC_WAIT_MARGIN_MS);
             return;
         }
 
@@ -599,6 +640,7 @@ static void playbackTick(void)
         s_queuedBuf = freed;
         s_expectedPhys = s_pcmPhys[freed];
         s_curDurationMs = currentDuration;
+        s_earliestSwitch = startTick + msToTicks(currentDuration / 2);
         s_deadline = startTick + msToTicks(currentDuration + MUSIC_WAIT_MARGIN_MS);
     }
     else if (s_phase == PB_DRAIN_LAST)

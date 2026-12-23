@@ -100,9 +100,9 @@ static void scanDir(MusicPlaylist *pl, FS_Archive archive, const char *dirPath, 
             if (isDir && depth >= MUSIC_SCAN_MAX_DEPTH)
                 continue;
 
-            char nameUtf8[200];
+            char nameUtf8[256];
             int n = utf16_to_utf8((u8 *)nameUtf8, entry->name, sizeof(nameUtf8) - 1);
-            if (n <= 0)
+            if (n <= 0 || (u32)n >= sizeof(nameUtf8))
                 continue;
             nameUtf8[n] = 0;
 
