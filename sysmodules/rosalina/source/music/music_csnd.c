@@ -2,10 +2,14 @@
  * Rosalina background music player - single-channel CSND output.
  * GPLv3, see LICENSE.
  *
- * libctru's csndInit() claims every free CSND channel. Background music must
- * not starve games and system sounds, so this wrapper picks one channel from
- * the acquired mask and immediately releases the rest. It then programs the
- * CSND channel directly instead of using the one-shot csndPlaySound() helper.
+ * libctru's csndInit() claims every free CSND channel; there is no public
+ * per-channel acquire API. This wrapper picks the highest free channel for
+ * background music and programs it directly (normal loop mode, two blocks),
+ * instead of using the one-shot csndPlaySound() helper.
+ *
+ * Channels already held by the HOME Menu or other sessions are untouched.
+ * Games using DSP (ndsp) are unaffected; later CSND sessions may see fewer
+ * free channels because this session holds the remaining ones.
  */
 
 #include <3ds.h>
@@ -53,10 +57,9 @@ bool MusicCsnd_Init(void)
         }
     }
 
-    // Let games and system sounds acquire all remaining channels. Our chosen
-    // channel is used as a best-effort background channel; CSND apps may take
-    // it over, in which case the player reports the channel as unavailable.
-    CSND_ReleaseSoundChannels();
+    // Keep the channels claimed by csndInit(): libctru exposes no way to
+    // release only the unused ones while keeping the session and its channel
+    // state table. csndChannels remains the mask used by csndGetChnInfo().
 
     s_channel = channel;
     s_ready = true;
