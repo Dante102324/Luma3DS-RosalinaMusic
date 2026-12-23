@@ -53,8 +53,8 @@ This fork adds a `Music player...` entry to Rosalina that keeps playing MP3s in 
 ### Install
 
 1. Back up the `boot.firm` currently on the root of your SD card so you can restore it later.
-2. Download the `boot.firm` produced by the **Build boot.firm** GitHub Actions workflow (or build it yourself with `make`).
-3. Copy it to the root of your SD card, replacing the existing `boot.firm`.
+2. Open the [Build boot.firm](../../actions/workflows/build.yml) workflow, select the latest successful run and download the `RosalinaMusic-boot.firm` artifact (it contains `boot.firm`; unzip it first). You can also build locally with `make`.
+3. Copy `boot.firm` to the root of your SD card, replacing the existing `boot.firm`.
 4. Put `.mp3` files in `/music` on the SD card. Subfolders are scanned too.
 
 Settings are stored in `/luma/music.ini` (`folder`, `volume`, `shuffle`). The default folder is `/music`.
