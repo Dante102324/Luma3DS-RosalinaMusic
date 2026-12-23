@@ -327,7 +327,7 @@ static int startTrack(u16 trackIndex)
         s_queuedBuf = MUSIC_END_QUEUED;
         s_expectedPhys = silencePhys;
         s_curDurationMs = duration0;
-        s_earliestSwitch = now + msToTicks(duration0 / 2);
+        s_earliestSwitch = now + msToTicks(duration0);
         s_deadline = now + msToTicks(duration0 + MUSIC_WAIT_MARGIN_MS);
     }
     else
@@ -337,7 +337,7 @@ static int startTrack(u16 trackIndex)
         s_queuedBuf = 1;
         s_expectedPhys = s_pcmPhys[1];
         s_curDurationMs = duration0;
-        s_earliestSwitch = now + msToTicks(duration0 / 2);
+        s_earliestSwitch = now + msToTicks(duration0);
         s_deadline = now + msToTicks(duration0 + MUSIC_WAIT_MARGIN_MS);
     }
 
@@ -624,7 +624,7 @@ static void playbackTick(void)
             s_queuedBuf = MUSIC_END_QUEUED;
             s_expectedPhys = silencePhys;
             s_curDurationMs = currentDuration;
-            s_earliestSwitch = startTick + msToTicks(currentDuration / 2);
+            s_earliestSwitch = startTick + msToTicks(currentDuration);
             s_deadline = startTick + msToTicks(currentDuration + MUSIC_WAIT_MARGIN_MS);
             return;
         }
@@ -640,7 +640,7 @@ static void playbackTick(void)
         s_queuedBuf = freed;
         s_expectedPhys = s_pcmPhys[freed];
         s_curDurationMs = currentDuration;
-        s_earliestSwitch = startTick + msToTicks(currentDuration / 2);
+        s_earliestSwitch = startTick + msToTicks(currentDuration);
         s_deadline = startTick + msToTicks(currentDuration + MUSIC_WAIT_MARGIN_MS);
     }
     else if (s_phase == PB_DRAIN_LAST)
