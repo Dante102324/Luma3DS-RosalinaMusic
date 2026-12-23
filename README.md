@@ -89,6 +89,8 @@ Shuffle is on by default: every track is played once per pass, then a new shuffl
 
 The included GitHub Actions workflow builds `boot.firm` with devkitARM/libctru, makerom and firmtool and uploads it as an artifact. The player code lives in `sysmodules/rosalina/source/music/` and `sysmodules/rosalina/source/menus/music.c`; it uses vendored minimp3 (`sysmodules/rosalina/include/minimp3.h`, CC0).
 
+See [TESTING.md](TESTING.md) for the on-console test checklist.
+
 ## Components
 
 Luma3DS consists of multiple components. While the code style within each component is mostly consistent, these components have been written over many years and may not reflect how maintainers would write new code in new components/projects:
