@@ -53,6 +53,11 @@ const char *topScreenType = NULL;
 const char *bottomScreenType = NULL;
 bool areScreenTypesInitialized = false;
 
+// Shared between the Rosalina menu and the lid-closed music sleep path.
+static LightLock pauseLock;
+static u32 pauseRefCount = 0;
+static volatile s32 menuRefCount = 0;
+
 // libctru redefinition:
 
 bool hidShouldUseIrrst(void)
@@ -341,6 +346,8 @@ u32 menuCountItems(const Menu *menu)
 
 MyThread *menuCreateThread(void)
 {
+    LightLock_Init(&pauseLock);
+
     if(R_FAILED(MyThread_Create(&menuThread, menuThreadMain, menuThreadStack, 0x3000, 52, CORE_SYSTEM)))
         svcBreak(USERBREAK_PANIC);
     return &menuThread;
@@ -395,7 +402,27 @@ void menuThreadMain(void)
     }
 }
 
-static s32 menuRefCount = 0;
+void menuLockAppThreads(void)
+{
+    LightLock_Lock(&pauseLock);
+    if (pauseRefCount++ == 0)
+        svcKernelSetState(0x10000, 2 | 1);
+    LightLock_Unlock(&pauseLock);
+}
+
+void menuUnlockAppThreads(void)
+{
+    LightLock_Lock(&pauseLock);
+    if (pauseRefCount > 0 && --pauseRefCount == 0)
+        svcKernelSetState(0x10000, 2 | 1);
+    LightLock_Unlock(&pauseLock);
+}
+
+bool menuIsOpen(void)
+{
+    return menuRefCount != 0;
+}
+
 void menuEnter(void)
 {
     Draw_Lock();
@@ -403,13 +430,13 @@ void menuEnter(void)
     {
         menuCloseRequested = false;
         menuRefCount++;
-        svcKernelSetState(0x10000, 2 | 1);
+        menuLockAppThreads();
         svcSleepThread(5 * 1000 * 100LL);
         if (R_FAILED(Draw_AllocateFramebufferCache(FB_BOTTOM_SIZE)))
         {
             // Oops
             menuRefCount = 0;
-            svcKernelSetState(0x10000, 2 | 1);
+            menuUnlockAppThreads();
             svcSleepThread(5 * 1000 * 100LL);
         }
         else
@@ -427,7 +454,7 @@ void menuLeave(void)
     {
         Draw_RestoreFramebuffer();
         Draw_FreeFramebufferCache();
-        svcKernelSetState(0x10000, 2 | 1);
+        menuUnlockAppThreads();
     }
     Draw_Unlock();
 }

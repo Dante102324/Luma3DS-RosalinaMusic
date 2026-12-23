@@ -5,6 +5,8 @@
 
 *Nintendo 3DS "Custom Firmware"*
 
+> **This fork adds a background MP3 player to Rosalina.** See [Rosalina music player](#rosalina-music-player) below.
+
 ![Boot menu screenshot](img/boot_menu_v135.png)
 ![Rosalina menu screenshot](img/rosalina_menu_v135.png)
 
@@ -43,6 +45,49 @@ Once boot9strap has been installed, simply download the [latest release archive]
 **GDB ports**, when enabled, are `4000-4002` for the normal ports. Use of `attach` in "extended-remote" mode, alongside `info os processes` is supported and encouraged (for reverse-engineering, also check out `monitor getmemregions`). The port for the break-on-start feature is `4003` without "extended-remote". Both devkitARM-patched GDB and IDA Pro (without "stepping support" enabled) are actively supported.
 
 We have a wiki, however it is currently very outdated.
+
+## Rosalina music player
+
+This fork adds a `Music player...` entry to Rosalina that keeps playing MP3s in the background while you use the HOME Menu, 3DS games and apps.
+
+### Install
+
+1. Back up the `boot.firm` currently on the root of your SD card so you can restore it later.
+2. Download the `boot.firm` produced by the **Build boot.firm** GitHub Actions workflow (or build it yourself with `make`).
+3. Copy it to the root of your SD card, replacing the existing `boot.firm`.
+4. Put `.mp3` files in `/music` on the SD card. Subfolders are scanned too.
+
+Settings are stored in `/luma/music.ini` (`folder`, `volume`, `shuffle`). The default folder is `/music`.
+
+### Use
+
+Open Rosalina (`L + Down + Select` by default) and choose `Music player...`. Nothing plays until you press A. Once started, the current playlist keeps playing while you leave Rosalina, open games or apps, and until you press START.
+
+| Button | Action |
+| --- | --- |
+| A | Play / Pause |
+| Y | Next track |
+| X | Previous track |
+| START | Stop |
+| SELECT | Rescan the music folder |
+| UP | Toggle shuffle |
+| L / R | Volume -/+ |
+| B | Back to Rosalina |
+
+Shuffle is on by default: every track is played once per pass, then a new shuffled pass begins, with no immediate repeat.
+
+### Notes and limits
+
+- This is a 3DS-mode player. DS and GBA games run in separate firmware and stop the music; that is planned for a later release.
+- While music is playing, Rosalina denies sleep requests. Closing the lid keeps the music going by pausing the app/game and turning the screens off (audio-only awake mode). Battery life will be lower than normal sleep. Pause or Stop before closing the lid if you want normal sleep.
+- Audio uses one CSND channel so DSP-based games mix normally. Games or apps that use CSND themselves may interrupt the player or lose their own CSND sound.
+- On Old 3DS/2DS the decoder runs on the system core; very busy games may still cause occasional audio hiccups or frame drops.
+- MP3 only (MPEG-1/2 Layer III), no FLAC/OGG, no ID3 metadata (filenames are shown), no seek, no folder browser, no autoplay, no resume after reboot.
+- Up to 512 tracks / 64 KB of paths are indexed. If the folder is larger, a message is shown and the remaining files are skipped.
+
+### Build
+
+The included GitHub Actions workflow builds `boot.firm` with devkitARM/libctru, makerom and firmtool and uploads it as an artifact. The player code lives in `sysmodules/rosalina/source/music/` and `sysmodules/rosalina/source/menus/music.c`; it uses vendored minimp3 (`sysmodules/rosalina/include/minimp3.h`, CC0).
 
 ## Components
 

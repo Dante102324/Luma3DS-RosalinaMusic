@@ -46,6 +46,7 @@
 
 #include "task_runner.h"
 #include "plugin.h"
+#include "music.h"
 
 bool isN3DS;
 
@@ -132,6 +133,47 @@ bool menuShouldExit = false;
 bool preTerminationRequested = false;
 Handle preTerminationEvent;
 
+static bool s_lidClosed = false;
+static bool s_audioSleepActive = false;
+
+static void setBacklights(bool on)
+{
+    if (R_SUCCEEDED(gspLcdInit()))
+    {
+        if (on)
+            GSPLCD_PowerOnAllBacklights();
+        else
+            GSPLCD_PowerOffAllBacklights();
+        gspLcdExit();
+    }
+}
+
+static void audioSleepEnter(void)
+{
+    if (s_audioSleepActive)
+        return;
+
+    s_audioSleepActive = true;
+
+    // GSP is locked while Rosalina is open, so defer blanking in that case;
+    // PTM normally turns the backlights off on a lid close request anyway.
+    if (!menuIsOpen())
+        setBacklights(false);
+
+    menuLockAppThreads();
+}
+
+static void audioSleepLeave(void)
+{
+    if (!s_audioSleepActive)
+        return;
+
+    menuUnlockAppThreads();
+    if (!menuIsOpen())
+        setBacklights(true);
+    s_audioSleepActive = false;
+}
+
 static void handleTermNotification(u32 notificationId)
 {
     (void)notificationId;
@@ -145,7 +187,16 @@ static void handleSleepNotification(u32 notificationId)
     {
         case PTMNOTIFID_SLEEP_REQUESTED:
             menuShouldExit = true;
-            PTMSYSM_ReplyToSleepQuery(miniSocEnabled); // deny sleep request if we have network stuff running
+            if (MusicPlayer_IsActive())
+            {
+                if (s_lidClosed)
+                    audioSleepEnter();
+                PTMSYSM_ReplyToSleepQuery(true);
+            }
+            else
+            {
+                PTMSYSM_ReplyToSleepQuery(miniSocEnabled); // deny sleep request if we have network stuff running
+            }
             break;
         case PTMNOTIFID_GOING_TO_SLEEP:
         case PTMNOTIFID_SLEEP_ALLOWED:
@@ -155,7 +206,8 @@ static void handleSleepNotification(u32 notificationId)
             break;
         case PTMNOTIFID_SLEEP_DENIED:
         case PTMNOTIFID_FULLY_AWAKE:
-            menuShouldExit = false;
+            if (!s_audioSleepActive)
+                menuShouldExit = false;
             break;
         default:
             break;
@@ -173,10 +225,16 @@ static void handleShellNotification(u32 notificationId)
         // Note that this notification is also fired on system init.
         // Sequence goes like this: MCU fires notif. 0x200 on shell open
         // and shell close, then NS demuxes it and fires 0x213 and 0x214.
+        s_lidClosed = false;
+        if (s_audioSleepActive)
+            audioSleepLeave();
         handleShellOpened();
         menuShouldExit = false;
     } else {
         // Shell closed
+        s_lidClosed = true;
+        if (MusicPlayer_IsActive())
+            audioSleepEnter();
         menuShouldExit = true;
     }
 
@@ -258,6 +316,7 @@ int main(void)
 {
     Sleep__Init();
     PluginLoader__Init();
+    MusicPlayer_Init();
 
     if(R_FAILED(svcCreateEvent(&preTerminationEvent, RESET_STICKY)))
         svcBreak(USERBREAK_ASSERT);
@@ -269,6 +328,7 @@ int main(void)
     MiscellaneousMenu_UpdateTemperatureUnitEntry();
 
     MyThread *menuThread = menuCreateThread();
+    MyThread *musicThread = MusicPlayer_CreateThread();
     MyThread *taskRunnerThread = taskRunnerCreateThread();
     MyThread *errDispThread = errDispCreateThread();
     bootdiagCreateThread();
@@ -279,6 +339,7 @@ int main(void)
     TaskRunner_Terminate();
 
     MyThread_Join(menuThread, -1LL);
+    MyThread_Join(musicThread, -1LL);
 
     MyThread_Join(taskRunnerThread, -1LL);
     MyThread_Join(errDispThread, -1LL);

@@ -56,6 +56,7 @@ AccessControlInfo:
 
   ServiceAccessControl:
     - fs:USER # Not strictly needed as rosalina has access to everything, it's rather to avoid a makerom warning
+    - csnd:SND # Background music output
   FileSystemAccess:
     - DirectSdmc
     - CtrNandRw

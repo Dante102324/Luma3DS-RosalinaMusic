@@ -104,7 +104,10 @@ bool rosalinaThreadLockPredicate(KThread *thread, u32 mask)
         if (highTitleId != 0x00040130) // non-sysmodules
             return true;
         else
-            return lowTitleId == 0x1A02 || lowTitleId == 0x2702; // dsp, csnd
+            // dsp is paused with the app, but csnd must keep running so the
+            // Rosalina music player can refill its channel while the menu is
+            // open or while the console is in lid-closed music mode.
+            return lowTitleId == 0x1A02; // dsp
     }
     if (mask & 2)
     {

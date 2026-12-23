@@ -24,7 +24,7 @@ export HBLDR_DEFAULT_3DSX_TITLE_NAME ?= "hblauncher_loader"
 #---------------------------------------------------------------------------------
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
-SOURCES		:=	source source/gdb source/menus source/plugin source/redshift
+SOURCES		:=	source source/gdb source/menus source/music source/plugin source/redshift
 DATA		:=	source/gdb/xml data
 INCLUDES	:=	include include/gdb include/menus include/redshift
 
@@ -138,6 +138,7 @@ $(OUTPUT).elf	:	$(OFILES)
 	@$(NM) -CSn $@ > $(notdir $*.lst)
 
 draw.o: CFLAGS += -O3
+music_mp3.o: CFLAGS += -Wno-unused-function -Wno-unused-parameter -Wno-sign-compare -Wno-type-limits
 
 $(OFILES_SRC)	: $(HFILES_BIN)
 

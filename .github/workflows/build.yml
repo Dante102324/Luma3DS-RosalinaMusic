@@ -1,0 +1,41 @@
+name: Build boot.firm
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build inside devkitARM container
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            devkitpro/devkitarm:latest \
+            bash -lc '
+              set -e
+              apt-get update -qq
+              apt-get install -y -qq python3-pip >/dev/null
+              python3 -m pip install --break-system-packages -q "git+https://github.com/TuxSH/firmtool.git"
+              curl -sSfL -o /tmp/makerom.zip https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.3/makerom-v0.18.3-ubuntu_x86_64.zip
+              rm -rf /tmp/makerom && mkdir -p /tmp/makerom
+              unzip -q -o /tmp/makerom.zip -d /tmp/makerom
+              makerom_bin=$(find /tmp/makerom -type f -name makerom | head -n 1)
+              install -m 755 "$makerom_bin" /usr/local/bin/makerom
+              make -j"$(nproc)"
+            '
+
+      - name: Upload boot.firm
+        uses: actions/upload-artifact@v4
+        with:
+          name: RosalinaMusic-boot.firm
+          path: boot.firm
+          if-no-files-found: error
