@@ -435,9 +435,14 @@ static void handleTogglePlay(void)
     }
     else if (state == MUSIC_STATE_PLAYING)
     {
+        // Record the pause start before the command: CSND's pause fade keeps
+        // playing for a few milliseconds, and treating that as paused time
+        // makes the resumed buffer deadline slightly late (safe) rather than
+        // early (which would free a buffer still being played).
+        u64 pauseStart = (u64)svcGetSystemTick();
         MusicCsnd_Pause(true);
         s_paused = true;
-        s_pauseTick = (u64)svcGetSystemTick();
+        s_pauseTick = pauseStart;
         LightLock_Lock(&s_lock);
         s_status.state = MUSIC_STATE_PAUSED;
         LightLock_Unlock(&s_lock);
@@ -509,9 +514,10 @@ static void handleRescan(void)
         s32 index = (s32)s_playlist.order[s_playlist.orderPos];
         if (startSelected(index) && wasPaused)
         {
+            u64 pauseStart = (u64)svcGetSystemTick();
             MusicCsnd_Pause(true);
             s_paused = true;
-            s_pauseTick = (u64)svcGetSystemTick();
+            s_pauseTick = pauseStart;
             LightLock_Lock(&s_lock);
             s_status.state = MUSIC_STATE_PAUSED;
             LightLock_Unlock(&s_lock);
