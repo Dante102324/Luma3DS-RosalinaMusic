@@ -56,6 +56,8 @@ bool areScreenTypesInitialized = false;
 // Shared between the Rosalina menu and the lid-closed music sleep path.
 static LightLock pauseLock;
 static u32 pauseRefCount = 0;
+static u32 audioPauseRefCount = 0;
+static u32 heldPauseMask = 0;
 static volatile s32 menuRefCount = 0;
 
 // libctru redefinition:
@@ -402,19 +404,51 @@ void menuThreadMain(void)
     }
 }
 
+static void updatePauseMaskLocked(void)
+{
+    // Mask bit 1 pauses applets/apps plus the DSP; mask bit 2 pauses GSP.
+    // Audio-only sleep deliberately leaves GSP running so backlights can be
+    // controlled while the app is paused; CSND is never locked (see kext).
+    u32 want = (pauseRefCount > 0 ? 3u : 0u) | (audioPauseRefCount > 0 ? 1u : 0u);
+    u32 delta = heldPauseMask ^ want;
+    if (delta != 0)
+    {
+        svcKernelSetState(0x10000, delta);
+        heldPauseMask = want;
+    }
+}
+
 void menuLockAppThreads(void)
 {
     LightLock_Lock(&pauseLock);
-    if (pauseRefCount++ == 0)
-        svcKernelSetState(0x10000, 2 | 1);
+    pauseRefCount++;
+    updatePauseMaskLocked();
     LightLock_Unlock(&pauseLock);
 }
 
 void menuUnlockAppThreads(void)
 {
     LightLock_Lock(&pauseLock);
-    if (pauseRefCount > 0 && --pauseRefCount == 0)
-        svcKernelSetState(0x10000, 2 | 1);
+    if (pauseRefCount > 0)
+        pauseRefCount--;
+    updatePauseMaskLocked();
+    LightLock_Unlock(&pauseLock);
+}
+
+void menuLockAudioThreads(void)
+{
+    LightLock_Lock(&pauseLock);
+    audioPauseRefCount++;
+    updatePauseMaskLocked();
+    LightLock_Unlock(&pauseLock);
+}
+
+void menuUnlockAudioThreads(void)
+{
+    LightLock_Lock(&pauseLock);
+    if (audioPauseRefCount > 0)
+        audioPauseRefCount--;
+    updatePauseMaskLocked();
     LightLock_Unlock(&pauseLock);
 }
 
@@ -447,6 +481,8 @@ void menuEnter(void)
 
 void menuLeave(void)
 {
+    bool menuClosed = false;
+
     svcSleepThread(50 * 1000 * 1000);
 
     Draw_Lock();
@@ -455,8 +491,12 @@ void menuLeave(void)
         Draw_RestoreFramebuffer();
         Draw_FreeFramebufferCache();
         menuUnlockAppThreads();
+        menuClosed = true;
     }
     Draw_Unlock();
+
+    if (menuClosed)
+        MusicPower_OnRosalinaMenuClosed();
 }
 
 void menuRequestClose(void)

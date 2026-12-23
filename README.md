@@ -80,7 +80,7 @@ Shuffle is on by default: every track is played once per pass, then a new shuffl
 
 - This is a 3DS-mode player. DS and GBA games run in separate firmware and stop the music; that is planned for a later release.
 - While music is playing, Rosalina denies sleep requests. Closing the lid keeps the music going by pausing the app/game and turning the screens off (audio-only awake mode). Battery life will be lower than normal sleep. Pause or Stop before closing the lid if you want normal sleep.
-- Audio uses a single CSND channel so DSP-based games mix normally. The player session claims the CSND channels that were free when playback first started, so games or apps that use CSND themselves may lose CSND sound or interrupt the player.
+- Audio uses a single CSND channel so DSP-based games mix normally. While playback is active the player session holds the CSND channels that were free when it started; pressing STOP releases them. Games or apps that use CSND themselves may lose CSND sound or interrupt the player while it is playing.
 - On Old 3DS/2DS the decoder runs on the system core; very busy games may still cause occasional audio hiccups or frame drops.
 - MP3 only (MPEG-1/2 Layer III), no FLAC/OGG, no ID3 metadata (filenames are shown), no seek, no folder browser, no autoplay, no resume after reboot.
 - Up to 512 tracks / 64 KB of paths are indexed. If the folder is larger, a message is shown and the remaining files are skipped.

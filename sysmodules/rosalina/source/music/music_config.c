@@ -25,7 +25,11 @@ static char *trim(char *s)
 
 static bool parseBool(const char *s)
 {
-    return s[0] == '1' || s[0] == 't' || s[0] == 'T' || s[0] == 'y' || s[0] == 'Y' || s[0] == 'o' || s[0] == 'O';
+    if (s[0] == '1' || s[0] == 't' || s[0] == 'T' || s[0] == 'y' || s[0] == 'Y')
+        return true;
+    if ((s[0] == 'o' || s[0] == 'O') && (s[1] == 'n' || s[1] == 'N'))
+        return true;
+    return false;
 }
 
 void MusicConfig_SetDefaults(MusicConfig *cfg)

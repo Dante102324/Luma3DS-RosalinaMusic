@@ -133,8 +133,9 @@ bool menuShouldExit = false;
 bool preTerminationRequested = false;
 Handle preTerminationEvent;
 
-static bool s_lidClosed = false;
-static bool s_audioSleepActive = false;
+static volatile bool s_lidClosed = false;
+static volatile bool s_audioSleepActive = false;
+static volatile bool s_backlightOnPending = false;
 
 static void setBacklights(bool on)
 {
@@ -148,6 +149,22 @@ static void setBacklights(bool on)
     }
 }
 
+void MusicPower_OnRosalinaMenuClosed(void)
+{
+    if (s_audioSleepActive && s_lidClosed)
+    {
+        // Rosalina was open when the lid closed, so GSP was locked and the
+        // first blanking attempt was skipped. GSP is now unlocked again.
+        s_backlightOnPending = false;
+        setBacklights(false);
+    }
+    else if (s_backlightOnPending)
+    {
+        s_backlightOnPending = false;
+        setBacklights(true);
+    }
+}
+
 static void audioSleepEnter(void)
 {
     if (s_audioSleepActive)
@@ -155,12 +172,14 @@ static void audioSleepEnter(void)
 
     s_audioSleepActive = true;
 
-    // GSP is locked while Rosalina is open, so defer blanking in that case;
-    // PTM normally turns the backlights off on a lid close request anyway.
+    // Audio-only sleep pauses app/DSP threads but leaves GSP alive so the
+    // backlights can be turned off and on without needing a locked service.
+    menuLockAudioThreads();
+
+    // GSP is locked while Rosalina is open; MusicPower_OnRosalinaMenuClosed
+    // finishes the backlight blanking once the menu has closed.
     if (!menuIsOpen())
         setBacklights(false);
-
-    menuLockAppThreads();
 }
 
 static void audioSleepLeave(void)
@@ -168,9 +187,12 @@ static void audioSleepLeave(void)
     if (!s_audioSleepActive)
         return;
 
-    menuUnlockAppThreads();
-    if (!menuIsOpen())
+    if (menuIsOpen())
+        s_backlightOnPending = true;
+    else
         setBacklights(true);
+
+    menuUnlockAudioThreads();
     s_audioSleepActive = false;
 }
 

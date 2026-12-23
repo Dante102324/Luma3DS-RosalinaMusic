@@ -150,7 +150,6 @@ void RosalinaMenu_MusicPlayer(void)
 
         Draw_Lock();
         Draw_ClearFramebuffer();
-        Draw_FlushFramebuffer();
         drawMusicPage(&status);
         Draw_FlushFramebuffer();
         Draw_Unlock();

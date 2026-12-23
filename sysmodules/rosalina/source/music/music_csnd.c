@@ -66,6 +66,19 @@ bool MusicCsnd_Init(void)
     return true;
 }
 
+void MusicCsnd_Shutdown(void)
+{
+    if (!s_ready)
+        return;
+
+    CSND_SetPlayStateR((u32)s_channel, 0);
+    csndExecCmds(true);
+    csndExit();
+
+    s_ready = false;
+    s_channel = -1;
+}
+
 bool MusicCsnd_Start(u32 rateHz, const void *buf0, u32 bytes0,
                      const void *buf1, u32 bytes1, u32 totalBytes, u8 volume)
 {

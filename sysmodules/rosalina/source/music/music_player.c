@@ -14,8 +14,8 @@
 #include "music_mp3.h"
 
 #define MUSIC_THREAD_STACK_SIZE 0x6000
-#define MUSIC_THREAD_PRIORITY   50
-#define MUSIC_WAIT_MARGIN_MS    80
+#define MUSIC_THREAD_PRIORITY   53
+#define MUSIC_WAIT_MARGIN_MS    30
 #define MUSIC_DRAIN_MARGIN_MS   30
 #define MUSIC_POLL_MS           5
 
@@ -192,6 +192,13 @@ static bool beginScan(const char *folder)
     s_status.trackIndex = 0;
     LightLock_Unlock(&s_lock);
 
+    // Ignore play/next/previous presses made while the folder was being read;
+    // the scan result is about to start (or leave the player stopped) anyway.
+    s_reqTogglePlay = false;
+    s_reqNext = false;
+    s_reqPrevious = false;
+    s_reqRescan = false;
+
     return ok && !canceled;
 }
 
@@ -319,6 +326,7 @@ static int startTrack(u16 trackIndex)
 static void failPlayback(MusicError error, bool forceRescan)
 {
     stopPlayback();
+    MusicCsnd_Shutdown();
     s_curTrack = 0xFFFF;
     s_forceRescan = forceRescan;
     setErrorStatus(error);
@@ -361,6 +369,7 @@ static bool startSelected(s32 trackIndex)
 static void handleStop(void)
 {
     stopPlayback();
+    MusicCsnd_Shutdown(); // release the CSND session and its channels until Play is pressed again
     s_curTrack = 0xFFFF;
     s_currentPath[0] = 0;
     s_forceRescan = s_playlist.count == 0;
@@ -537,13 +546,17 @@ static void playbackTick(void)
     if (s_phase == PB_WAIT_START)
     {
         bool switched = false;
+        bool byAddress = false;
         u32 currentPhys = 0;
         bool active = false;
 
         if (MusicCsnd_GetState(&currentPhys, &active))
         {
             if (active && currentPhys == s_expectedPhys)
+            {
                 switched = true;
+                byAddress = true;
+            }
         }
 
         if (!switched && now >= s_deadline)
@@ -551,6 +564,13 @@ static void playbackTick(void)
 
         if (!switched)
             return;
+
+        // If shared-memory address polling is unavailable, recover the actual
+        // start time from the deadline instead of drifting later each buffer.
+        u64 marginTicks = msToTicks(MUSIC_WAIT_MARGIN_MS);
+        u64 startTick = now;
+        if (!byAddress && s_deadline >= marginTicks)
+            startTick = s_deadline - marginTicks;
 
         int freed = s_currentBuf;
         s_currentBuf = s_queuedBuf;
@@ -564,7 +584,7 @@ static void playbackTick(void)
         {
             s_phase = PB_DRAIN_LAST;
             s_curDurationMs = currentDuration;
-            s_deadline = now + msToTicks(currentDuration + MUSIC_DRAIN_MARGIN_MS);
+            s_deadline = startTick + msToTicks(currentDuration + MUSIC_DRAIN_MARGIN_MS);
             return;
         }
 
@@ -579,7 +599,7 @@ static void playbackTick(void)
         s_queuedBuf = freed;
         s_expectedPhys = s_pcmPhys[freed];
         s_curDurationMs = currentDuration;
-        s_deadline = now + msToTicks(currentDuration + MUSIC_WAIT_MARGIN_MS);
+        s_deadline = startTick + msToTicks(currentDuration + MUSIC_WAIT_MARGIN_MS);
     }
     else if (s_phase == PB_DRAIN_LAST)
     {
@@ -660,6 +680,7 @@ static void musicThreadMain(void)
     }
 
     stopPlayback();
+    MusicCsnd_Shutdown();
 }
 
 void MusicPlayer_Init(void)
